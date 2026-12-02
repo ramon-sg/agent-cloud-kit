@@ -3,7 +3,7 @@
  * pushed branch with the cloud setup and a cloud session that verifies it. It never deletes the
  * worktree or the branch it creates.
  */
-import { existsSync, lstatSync, statSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { RUNNER_FILE, chooseRunner } from "@ramon-sg/runner";
 import { readConfig } from "../config.ts";
@@ -242,6 +242,23 @@ function entryExists(path: string): boolean {
 }
 
 /**
+ * Tells whether git can add a path of the worktree: the entry exists and no folder above it is a
+ * symlink. Git refuses a path "beyond a symbolic link" (`.claude/skills/cloud-ready` when
+ * `.claude/skills` links to `../.agents/skills`); what is there is added through its real path.
+ *
+ * @param worktree - Worktree root.
+ * @param path - Path relative to the worktree.
+ * @returns True when the path can go to `git add`.
+ * @example
+ * addable("/repo", ".claude/skills/cloud-ready"); // false when .claude/skills is a symlink
+ */
+function addable(worktree: string, path: string): boolean {
+  if (!entryExists(join(worktree, path))) return false;
+  const parent = dirname(join(worktree, path));
+  return realpathSync(parent) === join(realpathSync(worktree), relative(worktree, parent));
+}
+
+/**
  * Names the worktree folder: next to the repo, with `WORKTREE_SUFFIX`.
  *
  * @param repo - Repo root.
@@ -420,7 +437,7 @@ async function commitAndPush(worktree: string, branch: string, deps: PrepareDeps
   try {
     writeManual(worktree, deps.packageVersion);
     const notes = readConfig(worktree).config?.notes ?? DEFAULT_NOTES_FILE;
-    const known = [...KNOWN_PATHS, notes, TEST_AUDIT_PROJECT_FILE].filter((path) => entryExists(join(worktree, path)));
+    const known = [...KNOWN_PATHS, notes, TEST_AUDIT_PROJECT_FILE].filter((path) => addable(worktree, path));
     await deps.run("git", ["add", "--", ...known], { cwd: worktree });
     const status = await deps.capture("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd: worktree });
     const others = statusPaths(status).filter((path) => !covered(path, known));

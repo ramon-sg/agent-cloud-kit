@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- `prepare` no longer fails to commit when `.claude/skills` is a symlink to `../.agents/skills`:
+  `.claude/skills/cloud-ready` is beyond that link, so it is left out of `git add` and the skill is
+  committed through `.agents/skills/cloud-ready`. `prepare --resume` finishes in a worktree that
+  stopped with `pathspec ... is beyond a symbolic link`. See #9.
+
 ## 1.0.1
 
 ### Fixed

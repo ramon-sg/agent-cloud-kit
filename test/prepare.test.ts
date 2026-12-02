@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -437,6 +437,45 @@ test("the test-audit project file is committed and agent deletions go through th
   const status = git(worktree, ["show", "--name-status", "--format=", "HEAD"]);
   assert.match(status, /^D\tREADME\.md$/m);
   assert.match(status, /^A\t\.agents\/skills\/test-audit\/project\.md$/m);
+});
+
+/** Versions `.claude/skills` as a symlink to `../.agents/skills` in the repo and in origin. */
+function versionSkillsDirLink(): void {
+  mkdirSync(join(repo, ".agents/skills/other"), { recursive: true });
+  writeFileSync(join(repo, ".agents/skills/other/SKILL.md"), "other\n");
+  mkdirSync(join(repo, ".claude"));
+  symlinkSync("../.agents/skills", join(repo, ".claude/skills"));
+  git(repo, ["add", "."]);
+  git(repo, ["commit", "-q", "-m", "skills dir link"]);
+  git(repo, ["push", "-q", "origin", "main"]);
+}
+
+test("with .claude/skills linked to .agents/skills, the commit has the skill under .agents and no path beyond the link", async () => {
+  versionSkillsDirLink();
+  assert.equal(await prepare(repo, deps()), 0, printed.join("\n"));
+  assert.ok(lstatSync(join(worktree, ".claude/skills")).isSymbolicLink());
+  const add = argvs().find((a) => a.startsWith("git add -- "));
+  assert.ok(add?.includes(".agents/skills/cloud-ready"));
+  assert.ok(!add?.includes(".claude/skills/cloud-ready"));
+  assert.ok(committed().includes(".agents/skills/cloud-ready/SKILL.md"));
+  assert.ok(!printed.some((l) => l.includes("beyond a symbolic link")));
+  assert.ok(argvs().includes(`git push -u origin ${BRANCH}`));
+});
+
+test("the skill's own link .claude/skills/cloud-ready is still committed", async () => {
+  assert.equal(await prepare(repo, deps()), 0, printed.join("\n"));
+  assert.ok(lstatSync(join(worktree, ".claude/skills/cloud-ready")).isSymbolicLink());
+  assert.ok(committed().includes(".claude/skills/cloud-ready"));
+});
+
+test("--resume finishes in a worktree with .claude/skills linked to .agents/skills", async () => {
+  versionSkillsDirLink();
+  agentFails = true;
+  assert.equal(await prepare(repo, deps()), 1);
+  finishConfigure(worktree);
+  assert.equal(await prepare(worktree, deps(), { resume: true }), 0, printed.join("\n"));
+  assert.ok(committed().includes(".agents/skills/cloud-ready/SKILL.md"));
+  assert.ok(argvs().some((a) => a.startsWith("claude --cloud")));
 });
 
 test("a rename staged by the agent is listed with both paths and unstaged on no", async () => {
